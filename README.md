@@ -1,7 +1,7 @@
 <p align="center">
 <img src="https://hits.xykt.de/hardware.svg?action=view&count_bg=%2379C83D&title_bg=%23555555&title=Runs&edge_flat=false"/> 
 <img src="https://hits.xykt.de/hardware_github.svg?action=hit&count_bg=%233DC8C0&title_bg=%23555555&title=Visits&edge_flat=false"/> 
-<a href="/LICENSE"><img src="https://img.shields.io/badge/License-XYCS%20v1.0-blue.svg" alt="license" /></a>  
+<a href="/LICENSE"><img src="https://img.shields.io/badge/License-XYCS--1.0-blue.svg" alt="license" /></a>  
 </p>
 
 ## 硬件质量体检脚本  -  [Hardware Quality Check Script (EN)](https://github.com/xykt/HardwareQuality/blob/main/README_EN.md)
