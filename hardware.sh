@@ -1530,6 +1530,7 @@ local url score
 url="$(geekbench5 --cpu 2>&1|tee >(cat >&4)|grep -oE 'https://browser\.geekbench\.com/v5/cpu/[0-9]+'|head -n 1)" >/dev/null
 if [[ -n $url ]];then
 local tmpresu=""
+local single_score="" multi_score=""
 if command -v curl-impersonate >/dev/null 2>&1;then
 local attempt
 for ((attempt=1; attempt<=5; attempt++));do
@@ -1541,9 +1542,12 @@ sleep 1
 done
 parse_geekbench_cpu_html "$tmpresu"
 local scores=($(echo "$tmpresu"|grep -o "<div class='score'>[0-9]\+</div>"|sed 's/[^0-9]//g'))
-local single_score="${scores[0]}"
-local multi_score="${scores[1]}"
-else
+single_score="${scores[0]:-}"
+multi_score="${scores[1]:-}"
+fi
+# browser.geekbench.com may block the impersonated HTML page (Cloudflare challenge);
+# the .csv endpoint is not protected, so fall back to it whenever scores are missing
+if [[ -z $single_score || -z $multi_score ]];then
 tmpresu="$(curl -sL --max-time 10 "$url.csv")"
 single_score=$(echo "$tmpresu"|grep '^Single-Core,'|cut -d',' -f2)
 multi_score=$(echo "$tmpresu"|grep '^Multi-Core,'|cut -d',' -f2)
@@ -1823,6 +1827,7 @@ local url score
 url="$(geekbench5 --compute 2>&1|tee >(cat >&4)|grep -oE 'https://browser\.geekbench\.com/v5/compute/[0-9]+'|head -n 1)" >/dev/null
 if [[ -n $url ]];then
 local tmpresu=""
+local score="" score_type=""
 if command -v curl-impersonate >/dev/null 2>&1;then
 local attempt
 for ((attempt=1; attempt<=5; attempt++));do
@@ -1835,7 +1840,10 @@ done
 parse_geekbench_gpu_html "$tmpresu"
 score="$(echo "$tmpresu"|grep -o "<div class='score'>[0-9]\+</div>"|sed 's/[^0-9]//g'|head -n 1)"
 score_type="$(echo "$tmpresu"|grep -o "<div class='note'>[^<]*</div>"|head -n 1|sed -E "s@<div class='note'>([^[:space:]]+).*@\1@")"
-else
+fi
+# browser.geekbench.com may block the impersonated HTML page (Cloudflare challenge);
+# the .csv endpoint is not protected, so fall back to it whenever the score is missing
+if [[ -z $score ]];then
 tmpresu="$(curl -sL --max-time 10 "$url.csv")"
 local score_line=$(echo "$tmpresu"|grep -E '^(OpenCL|CUDA|Metal|Vulkan),')
 score_type=$(echo "$score_line"|cut -d',' -f1)
