@@ -150,7 +150,7 @@ docker run --rm -it --privileged xykt/hardwarequality & docker rmi xykt/hardware
 
 ## Script Updates
 
-2026/12/18 21:30 Fix PNG generation: switch to PIL grid-based renderer preserving terminal colors, and reject broken/tiny images before upload
+2026/12/18 23:59 Refine PNG rendering: fully handle symbol widths, fg/bg colors, bold/dim/italic/underline and 256-color/RGB; font-metric cell sizing and two-pass (background-then-glyph) drawing so wide glyphs are never overwritten; extra line height for underline
 
 2026/02/06 12:00 Add automatic report-to-PNG conversion and upload to NodeImage (configured via NODEIMAGE_API_KEY environment variable)
 

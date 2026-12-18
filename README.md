@@ -150,7 +150,7 @@ docker run --rm -it --privileged xykt/hardwarequality & docker rmi xykt/hardware
 
 ## 脚本更新
 
-2026/12/18 21:30 修复PNG报告生成：改用PIL网格化渲染保留终端彩色效果，并上传前校验图片尺寸拦截废图
+2026/12/18 23:59 完善PNG报告渲染：完整处理特殊符号宽度、前景/背景色、粗体/暗淡/斜体/下划线与256色/RGB，按字体度量分格、双遍绘制（先底色后字形）修复宽字符被覆盖，行高预留下划线空间
 
 2026/02/06 12:00 增加自动将测试报告转换为PNG图片并上传到NodeImage图床的功能（通过NODEIMAGE_API_KEY环境变量配置）
 

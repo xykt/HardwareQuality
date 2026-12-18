@@ -8,7 +8,11 @@
 #   (via NODEIMAGE_API_KEY env) and automatic python3-pil dependency install.
 #   2026-12-18 fix: render PNG via PIL grid-based ANSI color renderer and
 #   reject broken/tiny images before upload (ImageMagick @ indirection is
-#   blocked by default security policy on Debian/Ubuntu).
+#   blocked by default security policy on Debian/Ubuntu). The renderer fully
+#   handles ANSI fg/bg colors, bold/dim/italic/underline, 256-color & RGB,
+#   CJK double-width and box-drawing alignment, using font-metric cell widths
+#   and two-pass (background-then-glyph) drawing so wide glyphs are never
+#   overwritten by continuation-cell backgrounds.
 # Copyright: (C) 2025-2026 xykt (https://github.com/xykt)
 # License:   XYKT Network Copyleft and Sponsorship Preservation License v1.0
 #            (XYCS-1.0) - See LICENSE file in the project root for full terms.
@@ -5236,10 +5240,9 @@ printf '%s' "$report_content" >"$tmp_txt" 2>/dev/null
 # 首选 Python PIL：按字符网格渲染，保留 ANSI 前景色/背景色
 if command -v python3 >/dev/null 2>&1&&python3 -c "import PIL" 2>/dev/null;then
 python3 - "$tmp_txt" "$tmp_png" <<'PYEOF' 2>/dev/null
-import sys, re, unicodedata
+import sys, re, math
 from PIL import Image, ImageDraw, ImageFont
-txt_path, out_path = sys.argv[1], sys.argv[2]
-text = open(txt_path, 'rb').read().decode('utf-8', 'replace')
+
 FONT_CANDIDATES = [
     ("/usr/share/fonts/opentype/unifont/unifont.otf", 0),
     ("/usr/share/fonts/opentype/unifont/unifont_jp.otf", 0),
@@ -5251,6 +5254,7 @@ FONT_CANDIDATES = [
     ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", 0),
 ]
 FONT_SIZE = 16
+
 def load_font():
     for fp, idx in FONT_CANDIDATES:
         try:
@@ -5258,15 +5262,29 @@ def load_font():
         except Exception:
             continue
     return ImageFont.load_default()
+
 NORMAL = [(0,0,0),(205,0,0),(0,205,0),(205,205,0),(0,0,238),(205,0,205),(0,205,205),(229,229,229)]
 BRIGHT = [(127,127,127),(255,0,0),(0,255,0),(255,255,0),(92,92,255),(255,0,255),(0,255,255),(255,255,255)]
 DEF_FG = (229,229,229); DEF_BG = (0,0,0)
 SGR_RE = re.compile(r'\x1b\[([0-9;]*)m')
 OTHER_ESC_RE = re.compile(r'\x1b\[[0-9;?]*[a-zA-Z]|\x1b[()][0-9A-B]|\x1b[=>]|\r')
-def is_wide(ch):
-    return unicodedata.east_asian_width(ch) in ('W', 'F')
-def parse_line(line):
-    cells = []; fg, bg, bold = DEF_FG, None, False; pos = 0; tokens = []
+
+def luminance(c): return 0.299*c[0] + 0.587*c[1] + 0.114*c[2]
+def brighten(fg):
+    if fg in NORMAL: return BRIGHT[NORMAL.index(fg)]
+    return tuple(min(255, int(c + (255-c)*0.6)) for c in fg)
+def dim_color(c, f=0.55): return tuple(int(v*f) for v in c)
+def is_boxblock(ch):
+    o = ord(ch); return 0x2500 <= o <= 0x257F or 0x2580 <= o <= 0x259F
+
+class State:
+    def __init__(self):
+        self.fg = DEF_FG; self.bg = None
+        self.bold = False; self.dim = False
+        self.italic = False; self.underline = False
+
+def parse_line(line, st, font, cell_w):
+    cells = []; pos = 0; tokens = []
     for m in SGR_RE.finditer(line):
         if m.start() > pos: tokens.append(('t', line[pos:m.start()]))
         tokens.append(('s', m.group(1))); pos = m.end()
@@ -5277,51 +5295,106 @@ def parse_line(line):
             j = 0
             while j < len(nums):
                 c = nums[j]
-                if c == 0: fg, bg, bold = DEF_FG, None, False
-                elif c == 1: bold = True
-                elif c == 22: bold = False
-                elif 30 <= c <= 37: fg = NORMAL[c-30]
-                elif c == 39: fg = DEF_FG
-                elif 40 <= c <= 47: bg = NORMAL[c-40]
-                elif c == 49: bg = None
-                elif 90 <= c <= 97: fg = BRIGHT[c-90]
-                elif 100 <= c <= 107: bg = BRIGHT[c-100]
+                if c == 0:
+                    st.fg = DEF_FG; st.bg = None
+                    st.bold = st.dim = st.italic = st.underline = False
+                elif c == 1: st.bold = True; st.dim = False
+                elif c == 2: st.dim = True; st.bold = False
+                elif c == 22: st.bold = False; st.dim = False
+                elif c == 3: st.italic = True
+                elif c == 23: st.italic = False
+                elif c == 4: st.underline = True
+                elif c == 24: st.underline = False
+                elif 30 <= c <= 37: st.fg = NORMAL[c-30]
+                elif c == 39: st.fg = DEF_FG
+                elif 40 <= c <= 47: st.bg = NORMAL[c-40]
+                elif c == 49: st.bg = None
+                elif 90 <= c <= 97: st.fg = BRIGHT[c-90]
+                elif 100 <= c <= 107: st.bg = BRIGHT[c-100]
                 elif c in (38, 48) and j+2 < len(nums) and nums[j+1] == 5:
-                    n = nums[j+2] % 16
-                    col = BRIGHT[n] if n >= 8 else NORMAL[n]
-                    if c == 38: fg = col
-                    else: bg = col
+                    n = nums[j+2]
+                    if n < 16: col = BRIGHT[n] if n >= 8 else NORMAL[n]
+                    elif n < 232:
+                        n -= 16; r, g, b = n//36, (n//6) % 6, n % 6
+                        conv = lambda v: 0 if v == 0 else 55 + v*40
+                        col = (conv(r), conv(g), conv(b))
+                    else:
+                        gv = 8 + (n-232)*10; col = (gv, gv, gv)
+                    if c == 38: st.fg = col
+                    else: st.bg = col
                     j += 2
+                elif c in (38, 48) and j+4 < len(nums) and nums[j+1] == 2:
+                    col = (nums[j+2], nums[j+3], nums[j+4])
+                    if c == 38: st.fg = col
+                    else: st.bg = col
+                    j += 4
                 j += 1
         else:
             for ch in OTHER_ESC_RE.sub('', val):
-                if is_wide(ch):
-                    cells.append((ch, fg, bg, bold, False)); cells.append(('', fg, bg, bold, True))
-                else:
-                    cells.append((ch, fg, bg, bold, False))
+                fg = st.fg
+                if st.dim: fg = dim_color(fg)
+                elif st.bold and (st.bg is None or luminance(st.bg) < 128):
+                    fg = brighten(fg)
+                ncells = max(1, int(math.ceil(font.getlength(ch)/cell_w - 0.01)))
+                cells.append((ch, fg, st.bg, st.bold, st.italic, st.underline, ncells, False))
+                for _ in range(ncells-1):
+                    cells.append(('', fg, st.bg, st.bold, st.italic, st.underline, ncells, True))
     return cells
-font = load_font()
-lines = text.split('\n')
-while lines and lines[-1] == '': lines.pop()
-parsed = [parse_line(l) for l in lines]
-cols = max((len(p) for p in parsed), default=0); rows = len(parsed)
-if cols < 1 or rows < 1: sys.exit(1)
-cell_w = max(1, int(round(font.getlength('M'))))
-ascent, descent = font.getmetrics(); cell_h = ascent + descent
-pad = 8; W = cols*cell_w + 2*pad; H = rows*cell_h + 2*pad
-if W < 200 or H < 40: sys.exit(1)
-img = Image.new('RGB', (W, H), DEF_BG); d = ImageDraw.Draw(img)
-for r, cells in enumerate(parsed):
-    y = pad + r*cell_h
-    for c, (ch, fg, bg, bold, cont) in enumerate(cells):
-        x = pad + c*cell_w
-        if bg is not None:
-            d.rectangle([x, y, x+cell_w-1, y+cell_h-1], fill=bg)
-        if ch and not cont:
-            use = fg
-            if bold and fg in NORMAL: use = BRIGHT[NORMAL.index(fg)]
-            d.text((x, y), ch, font=font, fill=use)
-img.save(out_path, 'PNG')
+
+def render(text, outpath):
+    font = load_font()
+    cell_w = max(1, int(round(font.getlength('M'))))
+    ascent, descent = font.getmetrics()
+    nat_h = ascent + descent
+    cell_h = nat_h + 3                      # 额外行高，給下划线留空间
+    lines = text.split('\n')
+    while lines and lines[-1] == '': lines.pop()
+    st = State()
+    parsed = [parse_line(l, st, font, cell_w) for l in lines]
+    cols = max((len(p) for p in parsed), default=0); rows = len(parsed)
+    if cols < 1 or rows < 1: return None
+    pad = 8; W = cols*cell_w + 2*pad; H = rows*cell_h + 2*pad
+    if W < 200 or H < 40: return None
+    img = Image.new('RGB', (W, H), DEF_BG); d = ImageDraw.Draw(img)
+    # 第一遍：先画所有背景色，避免续格底色覆盖宽字符字形
+    for r, cells in enumerate(parsed):
+        y = pad + r*cell_h
+        for c, cell in enumerate(cells):
+            bg = cell[2]
+            if bg is not None:
+                x = pad + c*cell_w
+                d.rectangle([x, y, x+cell_w-1, y+cell_h-1], fill=bg)
+    # 第二遍：再画所有字形与下划线
+    for r, cells in enumerate(parsed):
+        y = pad + r*cell_h
+        for c, cell in enumerate(cells):
+            ch, fg, bg, bold, italic, underline, ncells, cont = cell
+            x = pad + c*cell_w; w = ncells*cell_w
+            if not ch or cont: continue
+            if is_boxblock(ch):
+                # 制表符/色块：纵向拉伸到行高，保证跨行连通
+                nat = Image.new('RGBA', (w, nat_h), (0,0,0,0))
+                ImageDraw.Draw(nat).text((0,0), ch, font=font, fill=fg)
+                nat = nat.resize((w, cell_h), Image.NEAREST)
+                img.paste(nat, (x, y), nat)
+            elif italic:
+                k = 0.30; extra = int(k*cell_h)+4
+                tmp = Image.new('RGBA', (w+extra, cell_h+2), (0,0,0,0))
+                ImageDraw.Draw(tmp).text((0,1), ch, font=font, fill=fg)
+                tmp = tmp.transform(tmp.size, Image.AFFINE,
+                                    (1, -k, k*(cell_h+2), 0, 1, 0), resample=Image.BILINEAR)
+                img.paste(tmp, (x, y-1), tmp)
+            else:
+                d.text((x, y), ch, font=font, fill=fg)
+            if underline and not is_boxblock(ch):
+                uy = y + cell_h - 2          # 位于字形下方，不穿字
+                d.line([x, uy, x+w-1, uy], fill=fg, width=1)
+    img.save(outpath, 'PNG')
+    return (cell_w, cell_h, W, H, cols, rows)
+
+text = open(sys.argv[1], 'rb').read().decode('utf-8', 'replace')
+sys.exit(0 if render(text, sys.argv[2]) else 1)
+
 PYEOF
 [[ -s $tmp_png ]]&&rendered=1
 fi
