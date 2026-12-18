@@ -4,6 +4,8 @@
 <a href="/LICENSE"><img src="https://img.shields.io/badge/License-XYCS--1.0-blue.svg" alt="license" /></a>  
 </p>
 
+> **修改声明（Modification Notice）**：本仓库是基于原项目 [xykt/HardwareQuality](https://github.com/xykt/HardwareQuality) 的**非官方修改版本**，由 Z1rconium（[Z1rconium/HardwareQuality](https://github.com/Z1rconium/HardwareQuality)）于 2026-12-18 修改，**并非原项目官方发布版本**。修改内容：新增 NodeImage 图床 PNG 报告上传功能（通过 `NODEIMAGE_API_KEY` 环境变量配置）及 imagemagick 依赖自动安装。本版本继续遵循 XYCS-1.0 许可证。
+
 ## 硬件质量体检脚本  -  [Hardware Quality Check Script (EN)](https://github.com/xykt/HardwareQuality/blob/main/README_EN.md)
 
 **支持OS/Platform：Ubuntu | Debian | Linux Mint | Fedora | Red Hat Enterprise Linux (RHEL) | CentOS | Arch Linux | Manjaro | Alpine Linux | AlmaLinux | Rocky Linux | Anolis OS | Alibaba Cloud Linux | SUSE Linux | openSUSE | Void Linux | Windows (via Docker)**
@@ -125,6 +127,15 @@ bash <(curl -Ls https://Hardware.Check.Place) -p
 ````
 *由于Geekbench5会强制上传测试结果，因此隐私模式会禁用Geekbench5测试，严格确保0上传*
 
+##### 自动上传报告图片到NodeImage图床：
+设置环境变量 `NODEIMAGE_API_KEY` 后，脚本会自动将测试报告转换为PNG图片并上传到 [NodeImage](https://www.nodeimage.com) 图床：
+````bash
+export NODEIMAGE_API_KEY="your_api_key_here"
+bash <(curl -Ls https://Hardware.Check.Place)
+````
+*需要系统已安装 ImageMagick（`convert`命令）或 Python3 + PIL 库用于图片生成*
+*隐私模式（`-p`）下不会上传图片*
+
 ##### Docker（支持运行参数，须在```&```前插入）（不建议）：
 - Linux命令行
 ````bash
@@ -138,6 +149,8 @@ docker run --rm -it --privileged xykt/hardwarequality & docker rmi xykt/hardware
 *Windows架构限制无法获得完整硬件信息*
 
 ## 脚本更新
+
+2026/02/06 12:00 增加自动将测试报告转换为PNG图片并上传到NodeImage图床的功能（通过NODEIMAGE_API_KEY环境变量配置）
 
 2026/02/05 16:50 增加HQ硬件加权评分功能
 

@@ -4,6 +4,8 @@
 <a href="/LICENSE"><img src="https://img.shields.io/badge/License-XYCS--1.0-blue.svg" alt="license" /></a>  
 </p>
 
+> **Modification Notice（修改声明）**: This repository is an **unofficial modified version** of the Original Project [xykt/HardwareQuality](https://github.com/xykt/HardwareQuality), modified by Z1rconium ([Z1rconium/HardwareQuality](https://github.com/Z1rconium/HardwareQuality)) on 2026-12-18. It is **not an official release** of the Original Project. Summary of changes: added NodeImage PNG report upload feature (configured via `NODEIMAGE_API_KEY` environment variable) and automatic imagemagick dependency installation. This version remains licensed under XYCS-1.0.
+
 ## Hardware Quality Check Script  -  [硬件质量体检脚本 (CN)](https://github.com/xykt/HardwareQuality)
 
 **Supported OS / Platforms: Ubuntu | Debian | Linux Mint | Fedora | Red Hat Enterprise Linux (RHEL) | CentOS | Arch Linux | Manjaro | Alpine Linux | AlmaLinux | Rocky Linux | Anolis OS | Alibaba Cloud Linux | SUSE Linux | openSUSE | Void Linux | Windows (via Docker)**
@@ -125,6 +127,15 @@ bash <(curl -Ls https://Hardware.Check.Place) -p
 ````
 *Since Geekbench 5 forcibly uploads test results, Geekbench 5 testing is disabled in privacy mode to strictly ensure zero data uploads.*
 
+##### Auto upload report image to NodeImage:
+Set the `NODEIMAGE_API_KEY` environment variable to automatically convert the test report to a PNG image and upload it to [NodeImage](https://www.nodeimage.com):
+````bash
+export NODEIMAGE_API_KEY="your_api_key_here"
+bash <(curl -Ls https://Hardware.Check.Place)
+````
+*Requires ImageMagick (`convert` command) or Python3 + PIL library installed for image generation*
+*Images are not uploaded in privacy mode (`-p`)*
+
 ##### Docker (supports runtime arguments; insert them before the ```&```):
 - Linux命令行
 ````bash
@@ -138,6 +149,8 @@ docker run --rm -it --privileged xykt/hardwarequality & docker rmi xykt/hardware
 *Due to Windows architecture limitations, full hardware information cannot be obtained*
 
 ## Script Updates
+
+2026/02/06 12:00 Add automatic report-to-PNG conversion and upload to NodeImage (configured via NODEIMAGE_API_KEY environment variable)
 
 2026/02/05 16:50 Add HQ Weighted Hardware Benchmark
 

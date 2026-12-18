@@ -1,6 +1,11 @@
 #!/bin/bash
 # ==============================================================================
 # Project:   HardwareQuality (https://github.com/xykt/HardwareQuality)
+# MODIFICATION NOTICE (XYCS-1.0 Article 3.2(a)):
+#   This is an UNOFFICIAL modified version, not an official release of the
+#   Original Project. Modified by Z1rconium (https://github.com/Z1rconium/HardwareQuality)
+#   on 2026-12-18. Summary of changes: added NodeImage PNG report upload
+#   (via NODEIMAGE_API_KEY env) and automatic imagemagick dependency install.
 # Copyright: (C) 2025-2026 xykt (https://github.com/xykt)
 # License:   XYKT Network Copyleft and Sponsorship Preservation License v1.0
 #            (XYCS-1.0) - See LICENSE file in the project root for full terms.
@@ -77,6 +82,7 @@ declare mode_menu=0
 declare mode_disk=0
 declare mode_fast=0
 declare mode_fast_dep=" sysbench"
+declare image_dep=""
 declare mode_skip=""
 declare mode_output=0
 declare mode_privacy=0
@@ -92,9 +98,9 @@ declare PADDING=""
 declare rawgithub
 shelp_lines=(
 "HARDWARE QUALITY CHECK SCRIPT IP质量体检脚本"
-"Interactive Interface:  bash <(curl -sL Hardware.Check.Place) -EM"
-"交互界面：              bash <(curl -sL Hardware.Check.Place) -M"
-"Parameters 参数运行: bash <(curl -sL Hardware.Check.Place) [-d testdir] [-f] [-h] [-j] [-l language] [-n] [-o outputpath] [-p] [-x proxy] [-y] [-D] [-E] [-F] [-M] [-S chapters] [-V]"
+"Interactive Interface:  bash <(curl -Ls https://raw.githubusercontent.com/Z1rconium/HardwareQuality/refs/heads/main/hardware.sh) -EM"
+"交互界面：              bash <(curl -Ls https://raw.githubusercontent.com/Z1rconium/HardwareQuality/refs/heads/main/hardware.sh) -M"
+"Parameters 参数运行: bash <(curl -Ls https://raw.githubusercontent.com/Z1rconium/HardwareQuality/refs/heads/main/hardware.sh) [-d testdir] [-f] [-h] [-j] [-l language] [-n] [-o outputpath] [-p] [-x proxy] [-y] [-D] [-E] [-F] [-M] [-S chapters] [-V]"
 "            -d /path/to/testdir/           Specify fio disk test directory            设置fio硬盘测试路径"
 "            -f                             No mask sensitive info on reports          报告不隐藏敏感信息"
 "            -h                             Help information                           帮助信息"
@@ -111,7 +117,14 @@ shelp_lines=(
 "            -F                             Fast mode with no benchmarks               快速检测模式不测试成绩"
 "            -M                             Run with Interactive Interface             交互界面方式运行"
 "            -S 123456                      Skip sections by number                    跳过相应章节"
-"            -V                             Verbose mode to show benchmark details     深度模式：展示全部测试细节")
+"            -V                             Verbose mode to show benchmark details     深度模式：展示全部测试细节"
+""
+"Environment Variables 环境变量:"
+"            NODEIMAGE_API_KEY              Auto upload report as PNG image to        设置后自动将报告转换为PNG图片并"
+"                                           NodeImage image hosting                   上传到NodeImage图床"
+""
+"Original Project 原项目地址: https://github.com/xykt/HardwareQuality"
+"Modified Version 修改版本:   https://github.com/Z1rconium/HardwareQuality")
 shelp=$(printf "%s\n" "${shelp_lines[@]}")
 set_language(){
 case "$YY" in
@@ -148,8 +161,11 @@ sinfo[ldisk]=27
 sinfo[lfio]=9
 shead[title]="HARDWARE QUALITY CHECK REPORT: "
 shead[ver]="Version: $script_version"
-shead[bash]="bash <(curl -sL https://Check.Place) -EH"
+shead[bash]="bash <(curl -Ls https://raw.githubusercontent.com/Z1rconium/HardwareQuality/refs/heads/main/hardware.sh)"
 shead[git]="https://github.com/xykt/HardwareQuality"
+shead[git_label]="Original Project: "
+shead[deriv]="https://github.com/Z1rconium/HardwareQuality"
+shead[deriv_label]="Modified by: "
 shead[time_raw]=$(date -u +"%Y-%m-%d %H:%M:%S UTC")
 shead[time]="Report Time: ${shead[time_raw]}"
 shead[ltitle]=31
@@ -302,6 +318,7 @@ stail[stoday]="Hardware Checks Today: "
 stail[stotal]="; Total: "
 stail[thanks]=". Thanks for running xy scripts!"
 stail[link]="${Font_I}Report Link: $Font_U"
+stail[imglink]="${Font_I}Image Link: $Font_U"
 ;;
 "cn")swarn[1]="错误：不支持的参数！"
 swarn[3]="错误：未安装依赖程序，请以root执行此脚本，或者安装sudo命令！"
@@ -337,8 +354,11 @@ sinfo[lfio]=8
 shead[title]="硬件质量体检报告："
 shead[title_lite]="IP质量体检报告(Lite)："
 shead[ver]="脚本版本：$script_version"
-shead[bash]="bash <(curl -sL https://Check.Place) -H"
+shead[bash]="bash <(curl -Ls https://raw.githubusercontent.com/Z1rconium/HardwareQuality/refs/heads/main/hardware.sh)"
 shead[git]="https://github.com/xykt/HardwareQuality"
+shead[git_label]="原项目地址："
+shead[deriv]="https://github.com/Z1rconium/HardwareQuality"
+shead[deriv_label]="修改版本："
 shead[time_raw]=$(TZ="Asia/Shanghai" date +"%Y-%m-%d %H:%M:%S CST")
 shead[time]="报告时间：${shead[time_raw]}"
 shead[ltitle]=18
@@ -492,6 +512,7 @@ stail[stoday]="今日硬件检测量："
 stail[stotal]="；总检测量："
 stail[thanks]="。感谢使用xy系列脚本！"
 stail[link]="$Font_I报告链接：$Font_U"
+stail[imglink]="$Font_I图片链接：$Font_U"
 ;;
 *)echo -ne "ERROR: Language not supported!"
 esac
@@ -549,6 +570,7 @@ install_dependencies(){
 local is_dep=1
 local is_geekbench5=1
 local is_curl_impersonate=1
+local is_image_tools=1
 local is_darwin=0
 [[ "$(uname)" == "Darwin" ]]&&is_darwin=1
 if ! tar --version >/dev/null 2>&1||! jq --version >/dev/null 2>&1||! curl --version >/dev/null 2>&1||! bc --version >/dev/null 2>&1||(! dmidecode --version >/dev/null 2>&1&&[ "$is_darwin" -eq 0 ])||(! sensors --version >/dev/null 2>&1&&[ "$is_darwin" -eq 0 ])||(! lspci --version >/dev/null 2>&1&&[ "$is_darwin" -eq 0 ])||(! lscpu --version >/dev/null 2>&1&&[ "$is_darwin" -eq 0 ])||! smartctl --version >/dev/null 2>&1||! fio --version >/dev/null 2>&1||(! sysbench --version >/dev/null 2>&1&&[ "${mode_fast:-0}" -eq 0 ])||(! command -v update-ca-certificates >/dev/null 2>&1&&[ "${mode_verbose:-0}" -eq 1 ]);then
@@ -560,11 +582,15 @@ fi
 if ! command -v curl-impersonate >/dev/null 2>&1&&[[ ${mode_fast:-0} -eq 0 && ${mode_privacy:-0} -eq 0 && ${mode_verbose:-0} -eq 1 ]];then
 is_curl_impersonate=0
 fi
-if [[ $is_dep -eq 0 || $is_geekbench5 -eq 0 || $is_curl_impersonate -eq 0 ]];then
+if [[ -n "${NODEIMAGE_API_KEY}" ]]&&! command -v convert >/dev/null 2>&1&&!(command -v python3 >/dev/null 2>&1&&python3 -c "import PIL" 2>/dev/null);then
+is_image_tools=0
+fi
+if [[ $is_dep -eq 0 || $is_geekbench5 -eq 0 || $is_curl_impersonate -eq 0 || $is_image_tools -eq 0 ]];then
 echo -e "Lacking necessary dependencies."
 [[ $is_dep -eq 0 ]]&&echo -e "Packages $Font_I${Font_Cyan}tar jq curl bc dmidecode sensors pciutils util-linux smartmontools fio$mode_fast_dep$Font_Suffix will be installed using package manager$Font_Suffix."
 [[ $is_geekbench5 -eq 0 ]]&&echo -e "Application $Font_I${Font_Cyan}Geekbench5$Font_Suffix will be downloaded from ${Font_B}Geekbench.com$Font_Suffix and installed to folder $Font_U/usr/local/bin$Font_Suffix."
 [[ $is_curl_impersonate -eq 0 ]]&&echo -e "Application $Font_I${Font_Cyan}curl-impersonate$Font_Suffix will be installed using ${Font_B}github.com/lexiforest/curl-impersonate$Font_Suffix release ${Font_U}v1.5.6$Font_Suffix to folder $Font_U/usr/local/bin$Font_Suffix."
+[[ $is_image_tools -eq 0 ]]&&echo -e "Package $Font_I${Font_Cyan}imagemagick$Font_Suffix will be installed using package manager for PNG image generation$Font_Suffix."
 if [[ $mode_yes -eq 0 ]];then
 prompt=$(printf "Continue? (${Font_Green}y$Font_Suffix/${Font_Red}n$Font_Suffix): ")
 read -p "$prompt" choice
@@ -580,11 +606,20 @@ esac
 else
 echo -e "Detected parameter $Font_Green-y$Font_Suffix. Continue installation..."
 fi
-if [[ $is_dep -eq 0 ]];then
+if [[ $is_dep -eq 0 || $is_image_tools -eq 0 ]];then
 if [ "$(uname)" == "Darwin" ];then
+[[ $is_image_tools -eq 0 ]]&&image_dep=" imagemagick"
 install_packages "brew" "brew install" "no_sudo"
 elif [ -f /etc/os-release ];then
 . /etc/os-release
+if [[ $is_image_tools -eq 0 ]];then
+case $ID in
+rhel|centos|almalinux|rocky|anolis|fedora)image_dep=" ImageMagick"
+;;
+*)image_dep=" imagemagick"
+;;
+esac
+fi
 if [ $(id -u) -ne 0 ]&&! command -v sudo >/dev/null 2>&1;then
 ERRORcode=3
 fi
@@ -615,6 +650,7 @@ void)install_packages "xbps" "xbps-install -Sy"
 exit 1
 esac
 elif [ -n "$PREFIX" ];then
+[[ $is_image_tools -eq 0 ]]&&image_dep=" imagemagick"
 install_packages "pkg" "pkg install"
 else
 echo "Cannot detect distribution because /etc/os-release is missing."
@@ -640,29 +676,29 @@ local usesudo="sudo"
 fi
 case $package_manager in
 apt)$usesudo apt update
-$usesudo $install_command tar jq curl bc dmidecode lm-sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep
+$usesudo $install_command tar jq curl bc dmidecode lm-sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep$image_dep
 ;;
 dnf|yum)$usesudo $install_command epel-release
 $usesudo $package_manager makecache
-$usesudo $install_command tar jq curl bc dmidecode lm-sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep
+$usesudo $install_command tar jq curl bc dmidecode lm-sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep$image_dep
 ;;
 pacman)$usesudo pacman -Sy
-$usesudo $install_command tar jq curl bc dmidecode lm-sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep
+$usesudo $install_command tar jq curl bc dmidecode lm-sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep$image_dep
 ;;
 apk)$usesudo apk update
-$usesudo $install_command tar jq curl bc dmidecode lm-sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep
+$usesudo $install_command tar jq curl bc dmidecode lm-sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep$image_dep
 ;;
 pkg)$usesudo $package_manager update
-$usesudo $package_manager $install_command tar jq curl bc dmidecode lm-sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep
+$usesudo $package_manager $install_command tar jq curl bc dmidecode lm-sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep$image_dep
 ;;
 brew)eval "$(/opt/homebrew/bin/brew shellenv)"
-$install_command tar jq curl bc smartmontools fio ca-certificates $mode_fast_dep
+$install_command tar jq curl bc smartmontools fio ca-certificates $mode_fast_dep$image_dep
 ;;
 zypper)$usesudo zypper refresh
-$usesudo $install_command tar jq curl bc dmidecode sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep
+$usesudo $install_command tar jq curl bc dmidecode sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep$image_dep
 ;;
 xbps)$usesudo xbps-install -Sy
-$usesudo $install_command tar jq curl bc dmidecode lm-sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep
+$usesudo $install_command tar jq curl bc dmidecode lm-sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep$image_dep
 esac
 }
 install_geekbench5(){
@@ -2679,8 +2715,10 @@ calc_padding "$(printf '%*s' "${shead[ltitle_lite]}" '')$IPhide" 80
 echo -ne "\r$PADDING$Font_B${shead[title_lite]}$Font_Cyan$IPhide$Font_Suffix\n"
 fi
 fi
-calc_padding "${shead[git]}" 80
-echo -ne "\r$PADDING$Font_U${shead[git]}$Font_Suffix\n"
+calc_padding "${shead[git_label]}${shead[git]}" 80
+echo -ne "\r$PADDING$Font_U${shead[git_label]}${shead[git]}$Font_Suffix\n"
+calc_padding "${shead[deriv_label]}${shead[deriv]}" 80
+echo -ne "\r$PADDING${shead[deriv_label]}${shead[deriv]}\n"
 calc_padding "${shead[bash]}" 80
 echo -ne "\r$PADDING${shead[bash]}\n"
 echo -ne "\r${shead[ptime]}${shead[time]}  ${shead[ver]}\n"
@@ -4407,6 +4445,7 @@ hwjson="$(jq \
 --arg ip_hide "${IPhide:-null}" \
 --arg cmd "${shead[bash]:-null}" \
 --arg git "${shead[git]:-null}" \
+--arg git_deriv "${shead[deriv]:-null}" \
 --arg time "${shead[time_raw]:-null}" \
 --arg ver "${script_version:-null}" \
 --argjson fullinfo "${fullinfo:-0}" \
@@ -4420,6 +4459,7 @@ hwjson="$(jq \
             ),
             Command: $cmd,
             GitHub:  $git,
+            ModifiedBy: $git_deriv,
             Time:    $time,
             Version: $ver
       }
@@ -5166,6 +5206,64 @@ hwjson="$(jq \
     }
     ' <<<"$_hwjson")"
 }
+upload_report_image(){
+local report_content="$1"
+[[ -z "${NODEIMAGE_API_KEY}" ]]&&return 1
+local tmp_txt tmp_png img_url=""
+tmp_txt=$(mktemp) 2>/dev/null||return 1
+tmp_png=$(mktemp --suffix=.png) 2>/dev/null||{ rm -f "$tmp_txt"; return 1; }
+echo -e "$report_content"|sed 's/\x1b\[[0-9;]*[mGKHF]//g'|sed 's/\x1b\[?[0-9;]*[a-zA-Z]//g' >"$tmp_txt" 2>/dev/null
+if command -v convert >/dev/null 2>&1;then
+convert -background '#0c0c0c' -fill '#cccccc' -font monospace -pointsize 14 \
+-label @"$tmp_txt" "$tmp_png" 2>/dev/null||{
+convert -background '#0c0c0c' -fill '#cccccc' -pointsize 14 \
+"label:@$tmp_txt" "$tmp_png" 2>/dev/null
+}
+elif command -v python3 >/dev/null 2>&1&&python3 -c "import PIL" 2>/dev/null;then
+python3 - "$tmp_txt" "$tmp_png" <<'PYEOF'
+import sys
+from PIL import Image, ImageDraw, ImageFont
+txt_file, png_file = sys.argv[1], sys.argv[2]
+with open(txt_file, 'r', encoding='utf-8', errors='replace') as f:
+    lines = f.read().splitlines()
+if not lines:
+    lines = [' ']
+font = None
+for fp in ['/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf',
+           '/usr/share/fonts/TTF/DejaVuSansMono.ttf',
+           '/System/Library/Fonts/Menlo.ttc']:
+    try:
+        font = ImageFont.truetype(fp, 14)
+        break
+    except Exception:
+        continue
+if font is None:
+    font = ImageFont.load_default()
+line_h = 18
+char_w = 8
+width = max(len(l) for l in lines) * char_w + 40
+height = len(lines) * line_h + 40
+img = Image.new('RGB', (max(width, 100), max(height, 50)), '#0c0c0c')
+d = ImageDraw.Draw(img)
+for i, line in enumerate(lines):
+    d.text((20, 20 + i * line_h), line, font=font, fill='#cccccc')
+img.save(png_file, 'PNG')
+PYEOF
+else
+rm -f "$tmp_txt" "$tmp_png"
+return 1
+fi
+[[ ! -s "$tmp_png" ]]&&{ rm -f "$tmp_txt" "$tmp_png"; return 1; }
+local response
+response=$(curl -s --max-time 30 -X POST "https://api.nodeimage.com/api/upload" \
+-H "X-API-Key: ${NODEIMAGE_API_KEY}" \
+-F "image=@${tmp_png}" 2>/dev/null)
+rm -f "$tmp_txt" "$tmp_png"
+[[ -z "$response" ]]&&return 1
+img_url=$(echo "$response"|jq -r '.data.url // .url // .data.link // .link // empty' 2>/dev/null)
+[[ -z "$img_url" ]]&&img_url=$(echo "$response"|jq -r '.. | strings | select(startswith("http"))' 2>/dev/null|head -1)
+[[ -n "$img_url" ]]&&echo "$img_url"
+}
 check_Hardware(){
 IP=$1
 ibar_step=0
@@ -5210,10 +5308,13 @@ local hw_report=$(show_head
 [[ $mode_skip != *"7"* && $mode_fast != 1 && ($mode_skip != *3* || $mode_skip != *4* || $mode_skip != *5* || $mode_skip != *6*) ]]&&show_mark
 show_tail)
 local report_link=""
+local img_link=""
 [[ mode_json -eq 1 || mode_output -eq 1 || mode_privacy -eq 0 ]]&&save_json
 [[ mode_privacy -eq 0 ]]&&report_link=$(curl -$2 -s -X POST http://upload.check.place -d "type=hardware" --data-urlencode "json=$hwjson" --data-urlencode "content=$hw_report")
+[[ mode_json -eq 0 && mode_privacy -eq 0 && -n "${NODEIMAGE_API_KEY}" ]]&&img_link=$(upload_report_image "$hw_report")
 [[ mode_json -eq 0 ]]&&echo -ne "\r$hw_report\n"
 [[ mode_json -eq 0 && mode_privacy -eq 0 && $report_link == *"https://Report.Check.Place/"* ]]&&echo -ne "\r${stail[link]}$report_link$Font_Suffix\n"
+[[ mode_json -eq 0 && -n "$img_link" ]]&&echo -ne "\r${stail[imglink]}$img_link$Font_Suffix\n"
 [[ mode_json -eq 1 ]]&&echo -ne "\r$hwjson\n"
 echo -ne "\r\n"
 if [[ mode_output -eq 1 ]];then
