@@ -5,7 +5,10 @@
 #   This is an UNOFFICIAL modified version, not an official release of the
 #   Original Project. Modified by Z1rconium (https://github.com/Z1rconium/HardwareQuality)
 #   on 2026-12-18. Summary of changes: added NodeImage PNG report upload
-#   (via NODEIMAGE_API_KEY env) and automatic imagemagick dependency install.
+#   (via NODEIMAGE_API_KEY env) and automatic python3-pil dependency install.
+#   2026-12-18 fix: render PNG via PIL grid-based ANSI color renderer and
+#   reject broken/tiny images before upload (ImageMagick @ indirection is
+#   blocked by default security policy on Debian/Ubuntu).
 # Copyright: (C) 2025-2026 xykt (https://github.com/xykt)
 # License:   XYKT Network Copyleft and Sponsorship Preservation License v1.0
 #            (XYCS-1.0) - See LICENSE file in the project root for full terms.
@@ -82,7 +85,6 @@ declare mode_menu=0
 declare mode_disk=0
 declare mode_fast=0
 declare mode_fast_dep=" sysbench"
-declare image_dep=""
 declare mode_skip=""
 declare mode_output=0
 declare mode_privacy=0
@@ -590,7 +592,7 @@ echo -e "Lacking necessary dependencies."
 [[ $is_dep -eq 0 ]]&&echo -e "Packages $Font_I${Font_Cyan}tar jq curl bc dmidecode sensors pciutils util-linux smartmontools fio$mode_fast_dep$Font_Suffix will be installed using package manager$Font_Suffix."
 [[ $is_geekbench5 -eq 0 ]]&&echo -e "Application $Font_I${Font_Cyan}Geekbench5$Font_Suffix will be downloaded from ${Font_B}Geekbench.com$Font_Suffix and installed to folder $Font_U/usr/local/bin$Font_Suffix."
 [[ $is_curl_impersonate -eq 0 ]]&&echo -e "Application $Font_I${Font_Cyan}curl-impersonate$Font_Suffix will be installed using ${Font_B}github.com/lexiforest/curl-impersonate$Font_Suffix release ${Font_U}v1.5.6$Font_Suffix to folder $Font_U/usr/local/bin$Font_Suffix."
-[[ $is_image_tools -eq 0 ]]&&echo -e "Package $Font_I${Font_Cyan}imagemagick$Font_Suffix will be installed using package manager for PNG image generation$Font_Suffix."
+[[ $is_image_tools -eq 0 ]]&&echo -e "Packages $Font_I${Font_Cyan}python3-pil fonts-unifont$Font_Suffix will be installed using package manager for PNG image generation$Font_Suffix."
 if [[ $mode_yes -eq 0 ]];then
 prompt=$(printf "Continue? (${Font_Green}y$Font_Suffix/${Font_Red}n$Font_Suffix): ")
 read -p "$prompt" choice
@@ -606,20 +608,11 @@ esac
 else
 echo -e "Detected parameter $Font_Green-y$Font_Suffix. Continue installation..."
 fi
-if [[ $is_dep -eq 0 || $is_image_tools -eq 0 ]];then
+if [[ $is_dep -eq 0 ]];then
 if [ "$(uname)" == "Darwin" ];then
-[[ $is_image_tools -eq 0 ]]&&image_dep=" imagemagick"
 install_packages "brew" "brew install" "no_sudo"
 elif [ -f /etc/os-release ];then
 . /etc/os-release
-if [[ $is_image_tools -eq 0 ]];then
-case $ID in
-rhel|centos|almalinux|rocky|anolis|fedora)image_dep=" ImageMagick"
-;;
-*)image_dep=" imagemagick"
-;;
-esac
-fi
 if [ $(id -u) -ne 0 ]&&! command -v sudo >/dev/null 2>&1;then
 ERRORcode=3
 fi
@@ -650,12 +643,14 @@ void)install_packages "xbps" "xbps-install -Sy"
 exit 1
 esac
 elif [ -n "$PREFIX" ];then
-[[ $is_image_tools -eq 0 ]]&&image_dep=" imagemagick"
 install_packages "pkg" "pkg install"
 else
 echo "Cannot detect distribution because /etc/os-release is missing."
 exit 1
 fi
+fi
+if [[ $is_image_tools -eq 0 ]];then
+install_image_tools
 fi
 if [[ $is_geekbench5 -eq 0 ]];then
 install_geekbench5
@@ -664,6 +659,31 @@ if [[ $is_curl_impersonate -eq 0 ]];then
 install_curl_impersonate
 fi
 fi
+}
+install_image_tools(){
+local usesudo=""
+[ $(id -u) -ne 0 ]&&command -v sudo >/dev/null 2>&1&&usesudo="sudo"
+local ID=""
+[[ -f /etc/os-release ]]&&. /etc/os-release
+case $ID in
+ubuntu|debian|linuxmint)
+$usesudo apt-get install -y python3-pil fonts-unifont 2>/dev/null||$usesudo apt-get install -y python3-pil 2>/dev/null||true;;
+rhel|centos|almalinux|rocky|anolis|fedora)
+$usesudo dnf install -y python3-pillow 2>/dev/null||$usesudo yum install -y python3-pillow 2>/dev/null||true;;
+arch|manjaro)
+$usesudo pacman -S --noconfirm python-pillow 2>/dev/null||true;;
+alpine)
+$usesudo apk add py3-pillow 2>/dev/null||true;;
+suse|opensuse*)
+$usesudo zypper install -y python3-Pillow 2>/dev/null||true;;
+void)
+$usesudo xbps-install -Sy python3-pillow 2>/dev/null||true;;
+esac
+if ! python3 -c "import PIL" 2>/dev/null;then
+command -v pip3 >/dev/null 2>&1&&pip3 install --quiet pillow 2>/dev/null||true
+command -v pip >/dev/null 2>&1&&pip install --quiet pillow 2>/dev/null||true
+fi
+return 0
 }
 install_packages(){
 local package_manager=$1
@@ -676,29 +696,29 @@ local usesudo="sudo"
 fi
 case $package_manager in
 apt)$usesudo apt update
-$usesudo $install_command tar jq curl bc dmidecode lm-sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep$image_dep
+$usesudo $install_command tar jq curl bc dmidecode lm-sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep
 ;;
 dnf|yum)$usesudo $install_command epel-release
 $usesudo $package_manager makecache
-$usesudo $install_command tar jq curl bc dmidecode lm-sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep$image_dep
+$usesudo $install_command tar jq curl bc dmidecode lm-sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep
 ;;
 pacman)$usesudo pacman -Sy
-$usesudo $install_command tar jq curl bc dmidecode lm-sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep$image_dep
+$usesudo $install_command tar jq curl bc dmidecode lm-sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep
 ;;
 apk)$usesudo apk update
-$usesudo $install_command tar jq curl bc dmidecode lm-sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep$image_dep
+$usesudo $install_command tar jq curl bc dmidecode lm-sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep
 ;;
 pkg)$usesudo $package_manager update
-$usesudo $package_manager $install_command tar jq curl bc dmidecode lm-sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep$image_dep
+$usesudo $package_manager $install_command tar jq curl bc dmidecode lm-sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep
 ;;
 brew)eval "$(/opt/homebrew/bin/brew shellenv)"
-$install_command tar jq curl bc smartmontools fio ca-certificates $mode_fast_dep$image_dep
+$install_command tar jq curl bc smartmontools fio ca-certificates $mode_fast_dep
 ;;
 zypper)$usesudo zypper refresh
-$usesudo $install_command tar jq curl bc dmidecode sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep$image_dep
+$usesudo $install_command tar jq curl bc dmidecode sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep
 ;;
 xbps)$usesudo xbps-install -Sy
-$usesudo $install_command tar jq curl bc dmidecode lm-sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep$image_dep
+$usesudo $install_command tar jq curl bc dmidecode lm-sensors pciutils util-linux smartmontools fio ca-certificates $mode_fast_dep
 esac
 }
 install_geekbench5(){
@@ -5209,52 +5229,128 @@ hwjson="$(jq \
 upload_report_image(){
 local report_content="$1"
 [[ -z "${NODEIMAGE_API_KEY}" ]]&&return 1
-local tmp_txt tmp_png img_url=""
+local tmp_txt tmp_png img_url="" response rendered=0
 tmp_txt=$(mktemp) 2>/dev/null||return 1
 tmp_png=$(mktemp --suffix=.png) 2>/dev/null||{ rm -f "$tmp_txt"; return 1; }
-echo -e "$report_content"|sed 's/\x1b\[[0-9;]*[mGKHF]//g'|sed 's/\x1b\[?[0-9;]*[a-zA-Z]//g' >"$tmp_txt" 2>/dev/null
-if command -v convert >/dev/null 2>&1;then
-convert -background '#0c0c0c' -fill '#cccccc' -font monospace -pointsize 14 \
--label @"$tmp_txt" "$tmp_png" 2>/dev/null||{
-convert -background '#0c0c0c' -fill '#cccccc' -pointsize 14 \
-"label:@$tmp_txt" "$tmp_png" 2>/dev/null
-}
-elif command -v python3 >/dev/null 2>&1&&python3 -c "import PIL" 2>/dev/null;then
-python3 - "$tmp_txt" "$tmp_png" <<'PYEOF'
-import sys
+printf '%s' "$report_content" >"$tmp_txt" 2>/dev/null
+# 首选 Python PIL：按字符网格渲染，保留 ANSI 前景色/背景色
+if command -v python3 >/dev/null 2>&1&&python3 -c "import PIL" 2>/dev/null;then
+python3 - "$tmp_txt" "$tmp_png" <<'PYEOF' 2>/dev/null
+import sys, re, unicodedata
 from PIL import Image, ImageDraw, ImageFont
-txt_file, png_file = sys.argv[1], sys.argv[2]
-with open(txt_file, 'r', encoding='utf-8', errors='replace') as f:
-    lines = f.read().splitlines()
-if not lines:
-    lines = [' ']
-font = None
-for fp in ['/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf',
-           '/usr/share/fonts/TTF/DejaVuSansMono.ttf',
-           '/System/Library/Fonts/Menlo.ttc']:
-    try:
-        font = ImageFont.truetype(fp, 14)
-        break
-    except Exception:
-        continue
-if font is None:
-    font = ImageFont.load_default()
-line_h = 18
-char_w = 8
-width = max(len(l) for l in lines) * char_w + 40
-height = len(lines) * line_h + 40
-img = Image.new('RGB', (max(width, 100), max(height, 50)), '#0c0c0c')
-d = ImageDraw.Draw(img)
-for i, line in enumerate(lines):
-    d.text((20, 20 + i * line_h), line, font=font, fill='#cccccc')
-img.save(png_file, 'PNG')
+txt_path, out_path = sys.argv[1], sys.argv[2]
+text = open(txt_path, 'rb').read().decode('utf-8', 'replace')
+FONT_CANDIDATES = [
+    ("/usr/share/fonts/opentype/unifont/unifont.otf", 0),
+    ("/usr/share/fonts/opentype/unifont/unifont_jp.otf", 0),
+    ("/usr/share/fonts/truetype/unifont/unifont.ttf", 0),
+    ("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", 1),
+    ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 2),
+    ("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", 0),
+    ("/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf", 0),
+    ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", 0),
+]
+FONT_SIZE = 16
+def load_font():
+    for fp, idx in FONT_CANDIDATES:
+        try:
+            return ImageFont.truetype(fp, FONT_SIZE, index=idx)
+        except Exception:
+            continue
+    return ImageFont.load_default()
+NORMAL = [(0,0,0),(205,0,0),(0,205,0),(205,205,0),(0,0,238),(205,0,205),(0,205,205),(229,229,229)]
+BRIGHT = [(127,127,127),(255,0,0),(0,255,0),(255,255,0),(92,92,255),(255,0,255),(0,255,255),(255,255,255)]
+DEF_FG = (229,229,229); DEF_BG = (0,0,0)
+SGR_RE = re.compile(r'\x1b\[([0-9;]*)m')
+OTHER_ESC_RE = re.compile(r'\x1b\[[0-9;?]*[a-zA-Z]|\x1b[()][0-9A-B]|\x1b[=>]|\r')
+def is_wide(ch):
+    return unicodedata.east_asian_width(ch) in ('W', 'F')
+def parse_line(line):
+    cells = []; fg, bg, bold = DEF_FG, None, False; pos = 0; tokens = []
+    for m in SGR_RE.finditer(line):
+        if m.start() > pos: tokens.append(('t', line[pos:m.start()]))
+        tokens.append(('s', m.group(1))); pos = m.end()
+    if pos < len(line): tokens.append(('t', line[pos:]))
+    for typ, val in tokens:
+        if typ == 's':
+            nums = [int(c) for c in val.split(';') if c != ''] or [0]
+            j = 0
+            while j < len(nums):
+                c = nums[j]
+                if c == 0: fg, bg, bold = DEF_FG, None, False
+                elif c == 1: bold = True
+                elif c == 22: bold = False
+                elif 30 <= c <= 37: fg = NORMAL[c-30]
+                elif c == 39: fg = DEF_FG
+                elif 40 <= c <= 47: bg = NORMAL[c-40]
+                elif c == 49: bg = None
+                elif 90 <= c <= 97: fg = BRIGHT[c-90]
+                elif 100 <= c <= 107: bg = BRIGHT[c-100]
+                elif c in (38, 48) and j+2 < len(nums) and nums[j+1] == 5:
+                    n = nums[j+2] % 16
+                    col = BRIGHT[n] if n >= 8 else NORMAL[n]
+                    if c == 38: fg = col
+                    else: bg = col
+                    j += 2
+                j += 1
+        else:
+            for ch in OTHER_ESC_RE.sub('', val):
+                if is_wide(ch):
+                    cells.append((ch, fg, bg, bold, False)); cells.append(('', fg, bg, bold, True))
+                else:
+                    cells.append((ch, fg, bg, bold, False))
+    return cells
+font = load_font()
+lines = text.split('\n')
+while lines and lines[-1] == '': lines.pop()
+parsed = [parse_line(l) for l in lines]
+cols = max((len(p) for p in parsed), default=0); rows = len(parsed)
+if cols < 1 or rows < 1: sys.exit(1)
+cell_w = max(1, int(round(font.getlength('M'))))
+ascent, descent = font.getmetrics(); cell_h = ascent + descent
+pad = 8; W = cols*cell_w + 2*pad; H = rows*cell_h + 2*pad
+if W < 200 or H < 40: sys.exit(1)
+img = Image.new('RGB', (W, H), DEF_BG); d = ImageDraw.Draw(img)
+for r, cells in enumerate(parsed):
+    y = pad + r*cell_h
+    for c, (ch, fg, bg, bold, cont) in enumerate(cells):
+        x = pad + c*cell_w
+        if bg is not None:
+            d.rectangle([x, y, x+cell_w-1, y+cell_h-1], fill=bg)
+        if ch and not cont:
+            use = fg
+            if bold and fg in NORMAL: use = BRIGHT[NORMAL.index(fg)]
+            d.text((x, y), ch, font=font, fill=use)
+img.save(out_path, 'PNG')
 PYEOF
-else
-rm -f "$tmp_txt" "$tmp_png"
-return 1
+[[ -s $tmp_png ]]&&rendered=1
 fi
-[[ ! -s "$tmp_png" ]]&&{ rm -f "$tmp_txt" "$tmp_png"; return 1; }
-local response
+# 后备：ImageMagick 直接文本（避开 policy 禁用的 @ 间接读取）
+if [[ $rendered -eq 0 ]]&&command -v convert >/dev/null 2>&1;then
+local txt fontarg=()
+txt=$(sed 's/\x1b\[[0-9;]*m//g' "$tmp_txt"|sed 's/\x1b\[?[0-9;]*[a-zA-Z]//g'|tr -d '\r')
+txt=${txt//\\/\\\\}; txt=${txt//%/%%}
+for f in /usr/share/fonts/opentype/unifont/unifont_jp.otf /usr/share/fonts/truetype/unifont/unifont.ttf /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf;do
+[[ -f $f ]]&&fontarg=(-font "$f")&&break
+done
+convert -background '#000000' -fill '#e5e5e5' -pointsize 16 "${fontarg[@]}" label:"$txt" "$tmp_png" 2>/dev/null
+[[ -s $tmp_png ]]&&rendered=1
+fi
+# 上传前校验尺寸，拦截渲染失败产生的废图
+local iw=0 ih=0
+if [[ $rendered -eq 1 ]];then
+if command -v identify >/dev/null 2>&1;then
+read iw ih <<<$(identify -format "%w %h" "$tmp_png" 2>/dev/null)
+else
+local finfo
+finfo=$(file "$tmp_png" 2>/dev/null)
+iw=$(echo "$finfo"|sed -n 's/.*PNG image data, \([0-9][0-9]*\) x \([0-9][0-9]*\).*/\1/p')
+ih=$(echo "$finfo"|sed -n 's/.*PNG image data, \([0-9][0-9]*\) x \([0-9][0-9]*\).*/\2/p')
+fi
+fi
+if [[ $rendered -eq 0 || ${iw:-0} -lt 200 || ${ih:-0} -lt 40 ]];then
+rm -f "$tmp_txt" "$tmp_png"; return 1
+fi
 response=$(curl -s --max-time 30 -X POST "https://api.nodeimage.com/api/upload" \
 -H "X-API-Key: ${NODEIMAGE_API_KEY}" \
 -F "image=@${tmp_png}" 2>/dev/null)

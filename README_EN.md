@@ -4,7 +4,7 @@
 <a href="/LICENSE"><img src="https://img.shields.io/badge/License-XYCS--1.0-blue.svg" alt="license" /></a>  
 </p>
 
-> **Modification Notice（修改声明）**: This repository is an **unofficial modified version** of the Original Project [xykt/HardwareQuality](https://github.com/xykt/HardwareQuality), modified by Z1rconium ([Z1rconium/HardwareQuality](https://github.com/Z1rconium/HardwareQuality)) on 2026-12-18. It is **not an official release** of the Original Project. Summary of changes: added NodeImage PNG report upload feature (configured via `NODEIMAGE_API_KEY` environment variable) and automatic imagemagick dependency installation. This version remains licensed under XYCS-1.0.
+> **Modification Notice（修改声明）**: This repository is an **unofficial modified version** of the Original Project [xykt/HardwareQuality](https://github.com/xykt/HardwareQuality), modified by Z1rconium ([Z1rconium/HardwareQuality](https://github.com/Z1rconium/HardwareQuality)) on 2026-12-18. It is **not an official release** of the Original Project. Summary of changes: added NodeImage PNG report upload feature (configured via `NODEIMAGE_API_KEY` environment variable) and automatic python3-pil dependency installation. This version remains licensed under XYCS-1.0.
 
 ## Hardware Quality Check Script  -  [硬件质量体检脚本 (CN)](https://github.com/xykt/HardwareQuality)
 
@@ -133,7 +133,7 @@ Set the `NODEIMAGE_API_KEY` environment variable to automatically convert the te
 export NODEIMAGE_API_KEY="your_api_key_here"
 bash <(curl -Ls https://Hardware.Check.Place)
 ````
-*Requires ImageMagick (`convert` command) or Python3 + PIL library installed for image generation*
+*Requires Python3 + PIL (Pillow) for image generation; the script attempts to auto-install `python3-pil` and the `fonts-unifont` font. Rendering preserves the original terminal colors*
 *Images are not uploaded in privacy mode (`-p`)*
 
 ##### Docker (supports runtime arguments; insert them before the ```&```):
@@ -149,6 +149,8 @@ docker run --rm -it --privileged xykt/hardwarequality & docker rmi xykt/hardware
 *Due to Windows architecture limitations, full hardware information cannot be obtained*
 
 ## Script Updates
+
+2026/12/18 21:30 Fix PNG generation: switch to PIL grid-based renderer preserving terminal colors, and reject broken/tiny images before upload
 
 2026/02/06 12:00 Add automatic report-to-PNG conversion and upload to NodeImage (configured via NODEIMAGE_API_KEY environment variable)
 
