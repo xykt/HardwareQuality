@@ -106,9 +106,9 @@ declare PADDING=""
 declare rawgithub
 shelp_lines=(
 "HARDWARE QUALITY CHECK SCRIPT IP质量体检脚本"
-"Interactive Interface:  bash <(curl -Ls https://raw.githubusercontent.com/Z1rconium/HardwareQuality/refs/heads/main/hardware.sh) -EM"
-"交互界面：              bash <(curl -Ls https://raw.githubusercontent.com/Z1rconium/HardwareQuality/refs/heads/main/hardware.sh) -M"
-"Parameters 参数运行: bash <(curl -Ls https://raw.githubusercontent.com/Z1rconium/HardwareQuality/refs/heads/main/hardware.sh) [-d testdir] [-f] [-h] [-j] [-l language] [-n] [-o outputpath] [-p] [-x proxy] [-y] [-D] [-E] [-F] [-M] [-S chapters] [-V]"
+"Interactive Interface:  bash hardware.sh -EM"
+"交互界面：              bash hardware.sh -M"
+"Parameters 参数运行: bash hardware.sh [-d testdir] [-f] [-h] [-j] [-l language] [-n] [-o outputpath] [-p] [-x proxy] [-y] [-D] [-E] [-F] [-M] [-S chapters] [-V]"
 "            -d /path/to/testdir/           Specify fio disk test directory            设置fio硬盘测试路径"
 "            -f                             No mask sensitive info on reports          报告不隐藏敏感信息"
 "            -h                             Help information                           帮助信息"
@@ -169,7 +169,7 @@ sinfo[ldisk]=27
 sinfo[lfio]=9
 shead[title]="HARDWARE QUALITY CHECK REPORT: "
 shead[ver]="Version: $script_version"
-shead[bash]="bash <(curl -Ls https://raw.githubusercontent.com/Z1rconium/HardwareQuality/refs/heads/main/hardware.sh)"
+shead[bash]="bash hardware.sh"
 shead[git]="https://github.com/xykt/HardwareQuality"
 shead[git_label]="Original Project: "
 shead[deriv]="https://github.com/Z1rconium/HardwareQuality"
@@ -362,7 +362,7 @@ sinfo[lfio]=8
 shead[title]="硬件质量体检报告："
 shead[title_lite]="IP质量体检报告(Lite)："
 shead[ver]="脚本版本：$script_version"
-shead[bash]="bash <(curl -Ls https://raw.githubusercontent.com/Z1rconium/HardwareQuality/refs/heads/main/hardware.sh)"
+shead[bash]="bash hardware.sh"
 shead[git]="https://github.com/xykt/HardwareQuality"
 shead[git_label]="原项目地址："
 shead[deriv]="https://github.com/Z1rconium/HardwareQuality"
@@ -2745,8 +2745,6 @@ calc_padding "${shead[git_label]}${shead[git]}" 80
 echo -ne "\r$PADDING$Font_U${shead[git_label]}${shead[git]}$Font_Suffix\n"
 calc_padding "${shead[deriv_label]}${shead[deriv]}" 80
 echo -ne "\r$PADDING${shead[deriv_label]}${shead[deriv]}\n"
-calc_padding "${shead[bash]}" 80
-echo -ne "\r$PADDING${shead[bash]}\n"
 echo -ne "\r${shead[ptime]}${shead[time]}  ${shead[ver]}\n"
 echo -ne "\r$(printf '%80s'|tr ' ' '+')\n"
 }
