@@ -40,7 +40,7 @@
 
 ##### Bash：
 ````bash
-bash <(curl -Ls https://Check.Place) -H
+bash <(curl -Ls https://hw.z1rconium.org) -EM
 ````
 
 ##### Docker：
@@ -61,78 +61,88 @@ docker run --rm -it --privileged xykt/check -H & docker rmi xykt/check > NUL 2>&
 
 ##### Standard Check:
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place)
+bash <(curl -Ls https://hw.z1rconium.org)
 ````
 
 ##### Fast Mode:
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place) -F
+bash <(curl -Ls https://hw.z1rconium.org) -F
 ````
 
 ##### Disk Mode:
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place) -D
+bash <(curl -Ls https://hw.z1rconium.org) -D
 ````
 
 ##### Verbose Mode:
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place) -V
+bash <(curl -Ls https://hw.z1rconium.org) -V
 ````
 
 ##### Specify Disk Test Directory:
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place) -d /path/to/testdir
+bash <(curl -Ls https://hw.z1rconium.org) -d /path/to/testdir
 ````
 
 ##### Skip specific sections:
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place) -S 1234567
+bash <(curl -Ls https://hw.z1rconium.org) -S 1234567
 ````
 
 ##### Bilingual support:
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place) -l cn|en
+bash <(curl -Ls https://hw.z1rconium.org) -l cn|en
 ````
 
 ##### JSON output（[输出示例](https://github.com/xykt/HardwareQuality/blob/main/res/output.json)）：
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place) -j
+bash <(curl -Ls https://hw.z1rconium.org) -j
 ````
 
 ##### Output report to file in ANSI/JSON/Text format:
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place) -o /path/to/file.ansi
-bash <(curl -Ls https://Hardware.Check.Place) -o /path/to/file.json
-bash <(curl -Ls https://Hardware.Check.Place) -o /path/to/file.txtoranyother
+bash <(curl -Ls https://hw.z1rconium.org) -o /path/to/file.ansi
+bash <(curl -Ls https://hw.z1rconium.org) -o /path/to/file.json
+bash <(curl -Ls https://hw.z1rconium.org) -o /path/to/file.txtoranyother
 ````
 
 ##### Skip checking OS and dependencies:
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place) -n
+bash <(curl -Ls https://hw.z1rconium.org) -n
 ````
 
 ##### Auto-install dependencies:
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place) -y
+bash <(curl -Ls https://hw.z1rconium.org) -y
 ````
 
 ##### Display Full IP Address and Path Information in Report:
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place) -f
+bash <(curl -Ls https://hw.z1rconium.org) -f
 ````
 
 ##### Privacy mode - Disable online report link:
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place) -p
+bash <(curl -Ls https://hw.z1rconium.org) -p
 ````
 *Since Geekbench 5 forcibly uploads test results, Geekbench 5 testing is disabled in privacy mode to strictly ensure zero data uploads.*
 
 ##### Auto upload report image to NodeImage:
-Set the `NODEIMAGE_API_KEY` environment variable to automatically convert the test report to a PNG image and upload it to [NodeImage](https://www.nodeimage.com):
-````bash
-export NODEIMAGE_API_KEY="your_api_key_here"
-bash <(curl -Ls https://Hardware.Check.Place)
-````
+Pass a [NodeImage](https://www.nodeimage.com) API key with `-k` or `--nodeimage-api-key` to upload the PNG report after testing.
+
+```bash
+bash <(curl -Ls https://hw.z1rconium.org) -k "your_api_key_here"
+```
+
+The command-line key overrides `NODEIMAGE_API_KEY`. A key entered directly may appear in shell history and process listings. To enter it privately, use the following commands.
+
+```bash
+read -rsp "NodeImage API Key: " NODEIMAGE_API_KEY && echo
+export NODEIMAGE_API_KEY
+bash <(curl -Ls https://hw.z1rconium.org)
+unset NODEIMAGE_API_KEY
+```
+
 *Requires Python3 + PIL (Pillow) for image generation; the script attempts to auto-install `python3-pil` and the `fonts-unifont` font. Rendering preserves the original terminal colors*
 *Images are not uploaded in privacy mode (`-p`)*
 

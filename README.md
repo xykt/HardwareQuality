@@ -40,7 +40,7 @@
 
 ##### Bash：
 ````bash
-bash <(curl -Ls https://Check.Place) -H
+bash <(curl -Ls https://hw.z1rconium.org) -M
 ````
 
 ##### Docker：
@@ -61,78 +61,88 @@ docker run --rm -it --privileged xykt/check -H & docker rmi xykt/check > NUL 2>&
 
 ##### 标准检测：
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place)
+bash <(curl -Ls https://hw.z1rconium.org)
 ````
 
 ##### 快速模式：
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place) -F
+bash <(curl -Ls https://hw.z1rconium.org) -F
 ````
 
 ##### 硬盘模式：
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place) -D
+bash <(curl -Ls https://hw.z1rconium.org) -D
 ````
 
 ##### 深度模式：
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place) -V
+bash <(curl -Ls https://hw.z1rconium.org) -V
 ````
 
 ##### 指定硬盘检测路径：
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place) -d /path/to/testdir
+bash <(curl -Ls https://hw.z1rconium.org) -d /path/to/testdir
 ````
 
 ##### 跳过任意章节：
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place) -S 1234567
+bash <(curl -Ls https://hw.z1rconium.org) -S 1234567
 ````
 
 ##### 中英文双语支持：
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place) -l cn|en
+bash <(curl -Ls https://hw.z1rconium.org) -l cn|en
 ````
 
 ##### Json输出（[输出示例](https://github.com/xykt/HardwareQuality/blob/main/res/output.json)）：
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place) -j
+bash <(curl -Ls https://hw.z1rconium.org) -j
 ````
 
 ##### 输出报告ANSI/JSON/纯文本至文件：
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place) -o /path/to/file.ansi
-bash <(curl -Ls https://Hardware.Check.Place) -o /path/to/file.json
-bash <(curl -Ls https://Hardware.Check.Place) -o /path/to/file.txtoranyother
+bash <(curl -Ls https://hw.z1rconium.org) -o /path/to/file.ansi
+bash <(curl -Ls https://hw.z1rconium.org) -o /path/to/file.json
+bash <(curl -Ls https://hw.z1rconium.org) -o /path/to/file.txtoranyother
 ````
 
 ##### 跳过检测系统及安装依赖：
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place) -n
+bash <(curl -Ls https://hw.z1rconium.org) -n
 ````
 
 ##### 自动安装依赖：
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place) -y
+bash <(curl -Ls https://hw.z1rconium.org) -y
 ````
 
 ##### 报告展示完整IP地址及路径信息：
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place) -f
+bash <(curl -Ls https://hw.z1rconium.org) -f
 ````
 
 ##### 隐私模式——禁用在线报告生成功能：
 ````bash
-bash <(curl -Ls https://Hardware.Check.Place) -p
+bash <(curl -Ls https://hw.z1rconium.org) -p
 ````
 *由于Geekbench5会强制上传测试结果，因此隐私模式会禁用Geekbench5测试，严格确保0上传*
 
 ##### 自动上传报告图片到NodeImage图床：
-设置环境变量 `NODEIMAGE_API_KEY` 后，脚本会自动将测试报告转换为PNG图片并上传到 [NodeImage](https://www.nodeimage.com) 图床：
-````bash
-export NODEIMAGE_API_KEY="your_api_key_here"
-bash <(curl -Ls https://Hardware.Check.Place)
-````
+使用 `-k` 或 `--nodeimage-api-key` 传入 [NodeImage](https://www.nodeimage.com) API 密钥，测试结束后自动上传 PNG 报告。
+
+```bash
+bash <(curl -Ls https://hw.z1rconium.org) -k "your_api_key_here"
+```
+
+命令行参数优先于环境变量 `NODEIMAGE_API_KEY`。直接输入的密钥可能出现在命令历史和进程列表中。可用以下方式隐藏输入。
+
+```bash
+read -rsp "NodeImage API Key: " NODEIMAGE_API_KEY && echo
+export NODEIMAGE_API_KEY
+bash <(curl -Ls https://hw.z1rconium.org)
+unset NODEIMAGE_API_KEY
+```
+
 *需要 Python3 + PIL（Pillow）库用于图片生成，脚本会尝试自动安装 `python3-pil` 和 `fonts-unifont` 字体；渲染保留终端原有彩色效果*
 *隐私模式（`-p`）下不会上传图片*
 
