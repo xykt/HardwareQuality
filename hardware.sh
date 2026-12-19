@@ -13,6 +13,8 @@
 #   CJK double-width and box-drawing alignment, using font-metric cell widths
 #   and two-pass (background-then-glyph) drawing so wide glyphs are never
 #   overwritten by continuation-cell backgrounds.
+#   2026-12-19: Render the terminal report with Pillow, accounting for
+#   ANSI styles, cursor movement and Unicode column widths.
 # Copyright: (C) 2025-2026 xykt (https://github.com/xykt)
 # License:   XYKT Network Copyleft and Sponsorship Preservation License v1.0
 #            (XYCS-1.0) - See LICENSE file in the project root for full terms.
@@ -588,7 +590,7 @@ fi
 if ! command -v curl-impersonate >/dev/null 2>&1&&[[ ${mode_fast:-0} -eq 0 && ${mode_privacy:-0} -eq 0 && ${mode_verbose:-0} -eq 1 ]];then
 is_curl_impersonate=0
 fi
-if [[ -n "${NODEIMAGE_API_KEY}" ]]&&! command -v convert >/dev/null 2>&1&&!(command -v python3 >/dev/null 2>&1&&python3 -c "import PIL" 2>/dev/null);then
+if [[ -n "${NODEIMAGE_API_KEY}" ]]&&! render_report_png --check 2>/dev/null;then
 is_image_tools=0
 fi
 if [[ $is_dep -eq 0 || $is_geekbench5 -eq 0 || $is_curl_impersonate -eq 0 || $is_image_tools -eq 0 ]];then
@@ -5230,60 +5232,80 @@ hwjson="$(jq \
     }
     ' <<<"$_hwjson")"
 }
-upload_report_image(){
-local report_content="$1"
-[[ -z "${NODEIMAGE_API_KEY}" ]]&&return 1
-local tmp_txt tmp_png img_url="" response rendered=0
-tmp_txt=$(mktemp) 2>/dev/null||return 1
-tmp_png=$(mktemp --suffix=.png) 2>/dev/null||{ rm -f "$tmp_txt"; return 1; }
-printf '%s' "$report_content" >"$tmp_txt" 2>/dev/null
-# 首选 Python PIL：按字符网格渲染，保留 ANSI 前景色/背景色
-if command -v python3 >/dev/null 2>&1&&python3 -c "import PIL" 2>/dev/null;then
-python3 - "$tmp_txt" "$tmp_png" <<'PYEOF' 2>/dev/null
-import sys, re, math
+print_report(){
+echo -ne "\r$1\n"
+}
+render_report_png(){
+python3 - "$@" <<'PYEOF'
+import sys, re, subprocess, unicodedata
+from functools import lru_cache
 from PIL import Image, ImageDraw, ImageFont
 
 FONT_CANDIDATES = [
     ("/usr/share/fonts/opentype/unifont/unifont.otf", 0),
     ("/usr/share/fonts/opentype/unifont/unifont_jp.otf", 0),
     ("/usr/share/fonts/truetype/unifont/unifont.ttf", 0),
-    ("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", 1),
+    ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", 0),
+    ("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", 2),
     ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 2),
     ("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", 0),
     ("/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf", 0),
-    ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", 0),
+    ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0),
 ]
 FONT_SIZE = 16
 
-def load_font():
-    for fp, idx in FONT_CANDIDATES:
+def font_candidates():
+    yield from FONT_CANDIDATES
+    # Other distributions install the same fonts under different paths.
+    for family in ('Unifont', 'monospace', 'sans:lang=zh-cn', 'sans:charset=2714'):
         try:
-            return ImageFont.truetype(fp, FONT_SIZE, index=idx)
-        except Exception:
+            match = subprocess.check_output(
+                ['fc-match', '-f', '%{file}\\n%{index}', family],
+                stderr=subprocess.DEVNULL).decode()
+            path, index = match.splitlines()
+            yield path, int(index)
+        except (OSError, ValueError, subprocess.CalledProcessError):
             continue
-    return ImageFont.load_default()
+
+    yield "/usr/share/fonts/opentype/unifont/unifont_upper.otf", 0
+
+def load_fonts():
+    seen = set()
+    for fp, idx in font_candidates():
+        if (fp, idx) in seen:
+            continue
+        seen.add((fp, idx))
+        try:
+            yield ImageFont.truetype(fp, FONT_SIZE, index=idx)
+        except OSError:
+            continue
+
+if sys.argv[1] == '--check':
+    # A working Pillow installation alone may only have Latin fonts.
+    sys.exit(0 if any(bytes(f.getmask('中')) != bytes(f.getmask('\U0010ffff'))
+                      for f in load_fonts()) else 1)
 
 NORMAL = [(0,0,0),(205,0,0),(0,205,0),(205,205,0),(0,0,238),(205,0,205),(0,205,205),(229,229,229)]
 BRIGHT = [(127,127,127),(255,0,0),(0,255,0),(255,255,0),(92,92,255),(255,0,255),(0,255,255),(255,255,255)]
 DEF_FG = (229,229,229); DEF_BG = (0,0,0)
 SGR_RE = re.compile(r'\x1b\[([0-9;]*)m')
-OTHER_ESC_RE = re.compile(r'\x1b\[[0-9;?]*[a-zA-Z]|\x1b[()][0-9A-B]|\x1b[=>]|\r')
+OTHER_ESC_RE = re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]|\x1b[()][0-9A-B]|\x1b[=>]')
 
-def luminance(c): return 0.299*c[0] + 0.587*c[1] + 0.114*c[2]
-def brighten(fg):
-    if fg in NORMAL: return BRIGHT[NORMAL.index(fg)]
-    return tuple(min(255, int(c + (255-c)*0.6)) for c in fg)
 def dim_color(c, f=0.55): return tuple(int(v*f) for v in c)
 def is_boxblock(ch):
     o = ord(ch); return 0x2500 <= o <= 0x257F or 0x2580 <= o <= 0x259F
 
 class State:
     def __init__(self):
+        self.reset()
+
+    def reset(self):
         self.fg = DEF_FG; self.bg = None
         self.bold = False; self.dim = False
-        self.italic = False; self.underline = False
+        self.italic = False; self.underline = False; self.reverse = False
 
-def parse_line(line, st, font, cell_w):
+def parse_line(line, st):
+    cursor = 0
     cells = []; pos = 0; tokens = []
     for m in SGR_RE.finditer(line):
         if m.start() > pos: tokens.append(('t', line[pos:m.start()]))
@@ -5291,19 +5313,19 @@ def parse_line(line, st, font, cell_w):
     if pos < len(line): tokens.append(('t', line[pos:]))
     for typ, val in tokens:
         if typ == 's':
-            nums = [int(c) for c in val.split(';') if c != ''] or [0]
+            nums = [int(c or 0) for c in val.split(';')] or [0]
             j = 0
             while j < len(nums):
                 c = nums[j]
                 if c == 0:
-                    st.fg = DEF_FG; st.bg = None
-                    st.bold = st.dim = st.italic = st.underline = False
+                    st.reset()
                 elif c == 1: st.bold = True; st.dim = False
                 elif c == 2: st.dim = True; st.bold = False
                 elif c == 22: st.bold = False; st.dim = False
                 elif c == 3: st.italic = True
                 elif c == 23: st.italic = False
                 elif c == 4: st.underline = True
+                elif c in (7, 27): st.reverse = c == 7
                 elif c == 24: st.underline = False
                 elif 30 <= c <= 37: st.fg = NORMAL[c-30]
                 elif c == 39: st.fg = DEF_FG
@@ -5313,7 +5335,7 @@ def parse_line(line, st, font, cell_w):
                 elif 100 <= c <= 107: st.bg = BRIGHT[c-100]
                 elif c in (38, 48) and j+2 < len(nums) and nums[j+1] == 5:
                     n = nums[j+2]
-                    if n < 16: col = BRIGHT[n] if n >= 8 else NORMAL[n]
+                    if n < 16: col = (NORMAL + BRIGHT)[n]
                     elif n < 232:
                         n -= 16; r, g, b = n//36, (n//6) % 6, n % 6
                         conv = lambda v: 0 if v == 0 else 55 + v*40
@@ -5330,98 +5352,119 @@ def parse_line(line, st, font, cell_w):
                     j += 4
                 j += 1
         else:
+            fg, bg = st.fg, st.bg
+            if st.dim:
+                fg = dim_color(fg)
+            if st.reverse:
+                fg, bg = bg or DEF_BG, fg
             for ch in OTHER_ESC_RE.sub('', val):
-                fg = st.fg
-                if st.dim: fg = dim_color(fg)
-                elif st.bold and (st.bg is None or luminance(st.bg) < 128):
-                    fg = brighten(fg)
-                ncells = max(1, int(math.ceil(font.getlength(ch)/cell_w - 0.01)))
-                cells.append((ch, fg, st.bg, st.bold, st.italic, st.underline, ncells, False))
-                for _ in range(ncells-1):
-                    cells.append(('', fg, st.bg, st.bold, st.italic, st.underline, ncells, True))
+                if ch == '\r':
+                    cursor = 0
+                elif ch == '\b':
+                    cursor = max(0, cursor - 1)
+                elif ch == '\t':
+                    cursor += 8 - cursor % 8
+                elif unicodedata.category(ch) in ('Mn', 'Me', 'Cf'):
+                    if cursor and cursor <= len(cells):
+                        prev = cells[cursor-1]
+                        if prev:
+                            prev[0] += ch
+                elif ch.isprintable() or unicodedata.category(ch) == 'Zs':
+                    # Terminal columns are independent of glyph advance (e.g. ✔).
+                    width = 2 if unicodedata.east_asian_width(ch) in 'WF' else 1
+                    end = cursor + width
+                    if end > len(cells):
+                        cells.extend([None] * (end - len(cells)))
+                    # Both columns of a wide glyph refer to the same cell.
+                    for old in cells[cursor:end]:
+                        if old:
+                            start, size = old[1:3]
+                            cells[start:start+size] = [None] * size
+                    cell = [ch, cursor, width, fg, bg, st.bold, st.italic, st.underline]
+                    cells[cursor:end] = [cell] * width
+                    cursor = end
+    while cells:
+        last = cells[-1]
+        if last and (not last[0].isspace() or last[4] not in (None, DEF_BG) or last[7]):
+            break
+        cells.pop()
     return cells
 
+def advance(font, text):
+    if hasattr(font, 'getlength'):
+        return round(font.getlength(text))
+    return font.getsize(text)[0]  # Pillow < 8
+
 def render(text, outpath):
-    font = load_font()
-    cell_w = max(1, int(round(font.getlength('M'))))
-    ascent, descent = font.getmetrics()
-    nat_h = ascent + descent
-    cell_h = nat_h + 3                      # 额外行高，給下划线留空间
-    lines = text.split('\n')
-    while lines and lines[-1] == '': lines.pop()
+    fonts = list(load_fonts())
+    missing = [bytes(f.getmask('\U0010ffff')) for f in fonts]
+    font = next((f for f, absent in zip(fonts, missing) if bytes(f.getmask('0')) != absent), None)
+    if font is None:
+        raise RuntimeError("No report font found. Install fonts-unifont.")
+    cell_w = advance(font, "0")
+    cell_h = sum(font.getmetrics()) + 3
     st = State()
-    parsed = [parse_line(l, st, font, cell_w) for l in lines]
-    cols = max((len(p) for p in parsed), default=0); rows = len(parsed)
-    if cols < 1 or rows < 1: return None
-    pad = 8; W = cols*cell_w + 2*pad; H = rows*cell_h + 2*pad
-    if W < 200 or H < 40: return None
-    img = Image.new('RGB', (W, H), DEF_BG); d = ImageDraw.Draw(img)
-    # 第一遍：先画所有背景色，避免续格底色覆盖宽字符字形
-    for r, cells in enumerate(parsed):
-        y = pad + r*cell_h
-        for c, cell in enumerate(cells):
-            bg = cell[2]
+    parsed = [parse_line(line, st) for line in text.split('\n')]
+    first = next((i for i, row in enumerate(parsed) if row), len(parsed))
+    parsed = parsed[first:]
+    while parsed and not parsed[-1]:
+        parsed.pop()
+    cols = max(map(len, parsed), default=0)
+    if not cols:
+        return False
+    pad = 4
+    img = Image.new('RGB', (cols*cell_w + 2*pad, len(parsed)*cell_h + 2*pad), DEF_BG)
+    draw = ImageDraw.Draw(img)
+
+    @lru_cache(maxsize=1024)
+    def glyph(ch, width, bold, italic):
+        for f, absent in zip(fonts, missing):
+            if bytes(f.getmask(ch[0])) != absent:
+                break
+        else:
+            f = font
+        height = sum(f.getmetrics())
+        mask = Image.new('L', (max(1, advance(f, ch)), height))
+        pen = ImageDraw.Draw(mask)
+        pen.text((0, 0), ch, font=f, fill=255)
+        if is_boxblock(ch[0]):
+            return mask.resize((width, cell_h), Image.NEAREST)
+        if bold:
+            pen.text((1, 0), ch, font=f, fill=255)
+        if italic:
+            mask = mask.transform(mask.size, Image.AFFINE,
+                                  (1, 0.2, -height*0.1, 0, 1, 0), Image.BILINEAR)
+        return mask.resize((width, cell_h-3), Image.LANCZOS)
+
+    for row, cells in enumerate(parsed):
+        y = pad + row*cell_h
+        for col, cell in enumerate(cells):
+            if not cell or cell[1] != col:
+                continue
+            ch, _, size, fg, bg, bold, italic, underline = cell
+            x, w = pad + col*cell_w, size*cell_w
             if bg is not None:
-                x = pad + c*cell_w
-                d.rectangle([x, y, x+cell_w-1, y+cell_h-1], fill=bg)
-    # 第二遍：再画所有字形与下划线
-    for r, cells in enumerate(parsed):
-        y = pad + r*cell_h
-        for c, cell in enumerate(cells):
-            ch, fg, bg, bold, italic, underline, ncells, cont = cell
-            x = pad + c*cell_w; w = ncells*cell_w
-            if not ch or cont: continue
-            if is_boxblock(ch):
-                # 制表符/色块：纵向拉伸到行高，保证跨行连通
-                nat = Image.new('RGBA', (w, nat_h), (0,0,0,0))
-                ImageDraw.Draw(nat).text((0,0), ch, font=font, fill=fg)
-                nat = nat.resize((w, cell_h), Image.NEAREST)
-                img.paste(nat, (x, y), nat)
-            elif italic:
-                k = 0.30; extra = int(k*cell_h)+4
-                tmp = Image.new('RGBA', (w+extra, cell_h+2), (0,0,0,0))
-                ImageDraw.Draw(tmp).text((0,1), ch, font=font, fill=fg)
-                tmp = tmp.transform(tmp.size, Image.AFFINE,
-                                    (1, -k, k*(cell_h+2), 0, 1, 0), resample=Image.BILINEAR)
-                img.paste(tmp, (x, y-1), tmp)
-            else:
-                d.text((x, y), ch, font=font, fill=fg)
-            if underline and not is_boxblock(ch):
-                uy = y + cell_h - 2          # 位于字形下方，不穿字
-                d.line([x, uy, x+w-1, uy], fill=fg, width=1)
+                draw.rectangle((x, y, x+w-1, y+cell_h-1), fill=bg)
+            if not ch.isspace():
+                mask = glyph(ch, w, bold, italic)
+                img.paste(fg, (x, y + (cell_h-mask.height)//2), mask)
+            if underline:
+                draw.line((x, y+cell_h-2, x+w-1, y+cell_h-2), fill=fg)
     img.save(outpath, 'PNG')
-    return (cell_w, cell_h, W, H, cols, rows)
+    return True
 
 text = open(sys.argv[1], 'rb').read().decode('utf-8', 'replace')
 sys.exit(0 if render(text, sys.argv[2]) else 1)
-
 PYEOF
-[[ -s $tmp_png ]]&&rendered=1
-fi
-# 后备：ImageMagick 直接文本（避开 policy 禁用的 @ 间接读取）
-if [[ $rendered -eq 0 ]]&&command -v convert >/dev/null 2>&1;then
-local txt fontarg=()
-txt=$(sed 's/\x1b\[[0-9;]*m//g' "$tmp_txt"|sed 's/\x1b\[?[0-9;]*[a-zA-Z]//g'|tr -d '\r')
-txt=${txt//\\/\\\\}; txt=${txt//%/%%}
-for f in /usr/share/fonts/opentype/unifont/unifont_jp.otf /usr/share/fonts/truetype/unifont/unifont.ttf /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf;do
-[[ -f $f ]]&&fontarg=(-font "$f")&&break
-done
-convert -background '#000000' -fill '#e5e5e5' -pointsize 16 "${fontarg[@]}" label:"$txt" "$tmp_png" 2>/dev/null
-[[ -s $tmp_png ]]&&rendered=1
-fi
-# 上传前校验尺寸，拦截渲染失败产生的废图
-local iw=0 ih=0
-if [[ $rendered -eq 1 ]];then
-if command -v identify >/dev/null 2>&1;then
-read iw ih <<<$(identify -format "%w %h" "$tmp_png" 2>/dev/null)
-else
-local finfo
-finfo=$(file "$tmp_png" 2>/dev/null)
-iw=$(echo "$finfo"|sed -n 's/.*PNG image data, \([0-9][0-9]*\) x \([0-9][0-9]*\).*/\1/p')
-ih=$(echo "$finfo"|sed -n 's/.*PNG image data, \([0-9][0-9]*\) x \([0-9][0-9]*\).*/\2/p')
-fi
-fi
-if [[ $rendered -eq 0 || ${iw:-0} -lt 200 || ${ih:-0} -lt 40 ]];then
+}
+upload_report_image(){
+local report_content="$1"
+[[ -z "${NODEIMAGE_API_KEY}" ]]&&return 1
+local tmp_txt tmp_png img_url="" response
+tmp_txt=$(mktemp) 2>/dev/null||return 1
+tmp_png=$(mktemp --suffix=.png) 2>/dev/null||{ rm -f "$tmp_txt"; return 1; }
+print_report "$report_content" >"$tmp_txt"
+if ! render_report_png "$tmp_txt" "$tmp_png" || [[ ! -s $tmp_png ]];then
 rm -f "$tmp_txt" "$tmp_png"; return 1
 fi
 response=$(curl -s --max-time 30 -X POST "https://api.nodeimage.com/api/upload" \
@@ -5481,7 +5524,7 @@ local img_link=""
 [[ mode_json -eq 1 || mode_output -eq 1 || mode_privacy -eq 0 ]]&&save_json
 [[ mode_privacy -eq 0 ]]&&report_link=$(curl -$2 -s -X POST http://upload.check.place -d "type=hardware" --data-urlencode "json=$hwjson" --data-urlencode "content=$hw_report")
 [[ mode_json -eq 0 && mode_privacy -eq 0 && -n "${NODEIMAGE_API_KEY}" ]]&&img_link=$(upload_report_image "$hw_report")
-[[ mode_json -eq 0 ]]&&echo -ne "\r$hw_report\n"
+[[ mode_json -eq 0 ]]&&print_report "$hw_report"
 [[ mode_json -eq 0 && mode_privacy -eq 0 && $report_link == *"https://Report.Check.Place/"* ]]&&echo -ne "\r${stail[link]}$report_link$Font_Suffix\n"
 [[ mode_json -eq 0 && -n "$img_link" ]]&&echo -ne "\r${stail[imglink]}$img_link$Font_Suffix\n"
 [[ mode_json -eq 1 ]]&&echo -ne "\r$hwjson\n"
